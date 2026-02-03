@@ -1,0 +1,155 @@
+##########################################################################################
+# Autor: dr Sreejita Ghosh
+# date of initial upload: 03 feb 2026
+##########################################################################################
+import numpy as np
+import scipy as sc
+import pandas as pd
+import warnings
+warnings.filterwarnings('ignore')
+from statsmodels.stats import correlation_tools
+import matplotlib_inline
+import matplotlib.pyplot as plt
+import seaborn as sns
+from typing import Optional
+
+def nancov(X_nan: np.ndarray, epsilon:float=1e-6, opt: str='invert') -> (np.ndarray):
+    """
+    X_nan: Numpy array containing NaN, whose covariance matrix needs to be computed. 
+    Covariance matrix (Sigma) is square, symmetrix matrix, and should be positive semi-definite
+    (PSD), i.e., the lowest value of its eigenvalues is zero. The diagonals (Sigma[i,i]) contain
+    the variance of the individual variables, i.e., Var(Xi), whereas the off-diagonals contain 
+    the pairwise covariance of two variances, i.e., Cov(Xi,Xj) where i!=j. 
+    However when covariance matrix is contructed from data with NaN PSD cannot be guaranteed. 
+    Sigma is computed based on availability of data in every pair of features (Xi,Xj), leading
+    to variation in the length of the feature pairs used for computing Cov(Xi,Xj).
+    Thus to ensure PSD property of the covariance matrix, an approximate Sigma is computed based 
+    on the 'original' Sigma, in nearPSD().
+    Returns:
+    approx_Sigma : a square, symmetrix matrix of dimension [n_vars, n_vars] that satisfies PSD.
+    """
+    mu_x,var_x=np.nanmean(X_nan,0), np.nanvar(X_nan,0)
+    Sigma=np.zeros((np.shape(X_nan)[1],np.shape(X_nan)[1]))
+    for jdx in range(0,covmat.shape[0]):
+        Sigma[jdx,jdx]=var_x[jdx]
+        for idx in range(0, covmat.shape[1]):
+            if jdx!=idx:
+                fac1,fac2=(X_nan[:,idx]-mu_x[idx]), (X_nan[:,jdx]-mu_x[jdx])
+                Sigma[jdx,idx]=np.nansum(fac1*fac2/np.sqrt(np.sum(np.isnan(fac1))*np.sum(np.isnan(fac2))))
+    approx_Sigma=ensurePSD(Sigma)
+    return approx_Sigma
+    
+def nearPSD(X:np.ndarray, epsilon:float =1e-6, opt:str='invert') -> (np.ndarray):
+    """
+    X: A square symmetric matrix which needs to be PSD. 
+    This is done in either of the three strategies mentioned below, based on 'opt':
+        'cov_nearest': based on Hastie-Tibshirani strategy of computing nearest covariance
+        'invert': using Penrose-Moore approximation of matrix inverse; thus approximate X is 
+        approximated inverse of the approximated inverse of original X. Hermitian is set to True
+        so as to ensure that resulting matrix have real values only. This is the default.
+        'crude'/ None: a crude method of pushing the negative eigenvalues of X to zero and 
+        reconstructing an approximate X from the 'adjusted' eigenvalues.
+    Returns:
+    PSD_X: An approximate of X which satisfies PSD.
+    """
+    if opt=='cov_nearest': 
+        PSD_X=correlation_tools.cov_nearest(X, method='nearest', threshold=epsilon, n_fact=100, return_all=False)
+    elif opt=='invert': 
+        PSD_X=np.linalg.pinv(np.linalg.pinv(X, hermitian=True, rcond=epsilon), hermitian=True, rcond=epsilon)
+    else: 
+        eigval,eigvec=np.linalg.eig(X)
+        eigval[eigval<1e-12]=1e-8
+        PSD_X=eigvec*eigval*eigvec.T
+    return PSD_X
+
+def ensurePSD(X:np.ndarray, epsilon:float=1e-6,opt:str='invert')->(np.ndarray):
+    """
+    Computes the normalized eigenvalues of X and checks for negative values. 
+    If negative values are very small, i.e., almost near zero (epsilon), then 
+    these are simply replaced by the threshold in nearPSD, via 'crude' option, and
+    an approximate X is constructed which satisfied positive semi-definiteness (PSD) property. 
+    Otherwise, approximate X is computed from nearPSD() with through the other options. 
+    X: A square symmetric matrix.
+    
+    Returns:
+    approx_X: a matrix with same dimensionality as X, but one that satisfies PSD>
+    """
+    eigvals=np.linalg.eigvals(X)
+    normed_eigvals=eigvals/np.linalg.norm(eigvals)
+    if np.sum(normed_eigvals<0)>0: # checks if X is PSD already 
+        if (np.min(normed_eigvals)<0) & (np.min(normed_eigvals)>-(1e-6)):
+            approx_X=nearPSD(X,epsilon,'crude')
+        else:
+            approx_X=nearPSD(X, epsilon,opt)
+    else: # when X already satisfies PSD
+        approx_X=X.copy()
+    return approx_X
+
+def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
+    """
+    X : numpy array or panda DataFrame containing NaN whose Eigenvalue decomposition (EVD)
+    is required. 
+    As presence of NaN in X could lead to the covariance matrix of A to not be positive
+    semi-definite (PSD), i.e., some of the eigen values could be negative. This is because 
+    the covariance matrix is computed based on the pairwise observed data in any two set of
+    variables. Hence to ensure that the covariance matrix on which the final EVD will be
+    computed, is PSD, an approximate covariance matrix needs to be computed based on the 
+    original non-PSD one. 
+    opt: The approximate covariance matrix which is PSD is computed based on this. 
+    Returns:
+    This function returns a 1D vector which is eigenvalues, and a matrix which contains the eigen vectors.
+    """
+    if isinstance(X, pd.DataFrame):
+        covmat=ensurePSD(X.cov().values)
+    else:
+        covmat=nancov(X)
+    eig_vals, eig_vecs=np.linalg.eig(covmat)    
+    return eig_vals, eig_vecs
+
+def plot_evd_exp_percent(eig_vals: np.ndarray, figdict:dict):
+    """
+    Plots scree-plot or plot of percent variance explained by the sorted
+     and normalized eigenvalues. Returns nothing.
+    """
+
+    sorted_eig_vals=np.sort(eig_vals/np.linalg.norm(eig_vals))[::-1]
+    fs, ms, marker=figdict['fontsize'], figdict['markersize'], figdict['marker']
+    f1,a1=plt.subplots(1,1,figsize=figdict['figsize'])
+    # Create a scree plot to visualize the explained variance
+    a1.plot(range(1, len(sorted_eig_vals) + 1), # x-axis.
+         np.cumsum(sorted_eig_vals)/np.sum(sorted_eig_vals), # convert explained variance in percentage
+         marker=marker,markersize=ms)
+    # Add title and axis label
+    a1.set_xticks(range(1, len(sorted_eig_vals) + 1))
+    a1.set_xticklabels(a1.get_xticklabels(), fontsize=fs-2, rotation=90)
+    a1.set_yticklabels(a1.get_yticklabels(), fontsize=fs-2)
+    a1.set_title('Explained variance from EVD', fontsize=fs)
+    a1.set_xlabel('Eigen vecs', fontsize=fs)
+    a1.set_ylabel('')
+    a1.grid()
+
+
+def plot_EVD_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list,figdict:dict, max_nPC:int=15):
+    """
+    Plots the approximate contribution of observed variables (input features) to 
+    principal components, i.e., eigen vectors sorted in descending order of the 
+     explained variance. 
+    """
+    fs, figsize=figdict['fontsize'], figdict['figsize']
+    ind_eig=np.argsort(eig_vals)[::-1]
+    sorted_eig_vals, sorted_eig_vecs=eig_vals[ind_eig], eig_vecs[ind_eig,:]
+    usort_pca_loadings=pd.DataFrame(data=eig_vecs*np.sqrt(eig_vals), index=varnames, 
+              columns=['Comp-'+str(x) for x in range(1,len(eig_vals)+1)])
+    pca_loadings=usort_pca_loadings.iloc[:,ind_eig]
+    pca_loadings.columns=['PC-'+str(x) for x in range(1,len(eig_vals)+1)]
+    figPCA, axPCA=plt.subplots(1,1, figsize=(figsize[0],figsize[1]), constrained_layout=True)
+    pca_loadings.sort_values(by=['PC-1','PC-2','PC-3','PC-4','PC-5','PC-6','PC-7'],
+    ascending=[False, False, False, False, False, False, False],key=abs, inplace=True)
+    sns.heatmap(pca_loadings[['PC-'+str(x) for x in range(1,max_nPC+1)]], ax=axPCA, 
+            xticklabels=pca_loadings.columns[:max_nPC], 
+            yticklabels=pca_loadings.index, cmap='vlag', center=0, annot=False)
+    ymin, ymax = axPCA.get_ylim()
+    print(pca_loadings.shape, ymin, ymax)
+    axPCA.tick_params(axis='x',top=True, bottom=False, labeltop=True, labelbottom=False)
+    axPCA.set_xticks(np.arange(max_nPC)+0.5, labels=pca_loadings.columns[:max_nPC], rotation=90, fontsize=fs)
+    axPCA.set_yticklabels(axPCA.get_yticklabels(),fontsize =fs-3, va='center')
