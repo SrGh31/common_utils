@@ -16,17 +16,17 @@ from typing import Optional
 def nancov(X_nan: np.ndarray, epsilon:float=1e-6, opt: str='invert') -> (np.ndarray):
     """
     X_nan: Numpy array containing NaN, whose covariance matrix needs to be computed. 
-    Covariance matrix (Sigma) is square, symmetrix matrix, and should be positive semi-definite
+    Covariance matrix (Sigma) is square, symmetric matrix, and should be positive semi-definite
     (PSD), i.e., the lowest value of its eigenvalues is zero. The diagonals (Sigma[i,i]) contain
     the variance of the individual variables, i.e., Var(Xi), whereas the off-diagonals contain 
     the pairwise covariance of two variances, i.e., Cov(Xi,Xj) where i!=j. 
-    However when covariance matrix is contructed from data with NaN PSD cannot be guaranteed. 
+    However when covariance matrix is constructed from data with NaN PSD cannot be guaranteed. 
     Sigma is computed based on availability of data in every pair of features (Xi,Xj), leading
     to variation in the length of the feature pairs used for computing Cov(Xi,Xj).
     Thus to ensure PSD property of the covariance matrix, an approximate Sigma is computed based 
     on the 'original' Sigma, in nearPSD().
     Returns:
-    approx_Sigma : a square, symmetrix matrix of dimension [n_vars, n_vars] that satisfies PSD.
+    approx_Sigma : a square, symmetric matrix of dimension [n_vars, n_vars] that satisfies PSD.
     """
     mu_x,var_x=np.nanmean(X_nan,0), np.nanvar(X_nan,0)
     Sigma=np.zeros((np.shape(X_nan)[1],np.shape(X_nan)[1]))
@@ -106,12 +106,33 @@ def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
     eig_vals, eig_vecs=np.linalg.eig(covmat)    
     return eig_vals, eig_vecs
 
+def EVD_PCA_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list):
+    """""
+    Computes the PC loadings and sorts the variables based on the descending
+    order of the absolute value of the first N loadings, where N is half the 
+    total number of original input variables.
+    PC Loadings: Approximate contribution of observed variables (input features) to 
+    principal components, i.e., eigen vectors sorted in descending order of the 
+    explained variance. 
+    varnames: Names of the original features in input space.
+    """""
+    ind_eig=np.argsort(eig_vals)[::-1]
+    sorted_eig_vals, sorted_eig_vecs=eig_vals[ind_eig], eig_vecs[ind_eig,:]
+    pca_loadings=pd.DataFrame(data=sorted_eig_vecs*np.sqrt(sorted_eig_vals), index=varnames, 
+              columns=['PC-'+str(x) for x in range(1,len(eig_vals)+1)])
+    num_cols_to_sort_by=int(len(varnames)/2)
+    cols_to_sort_by=['PC-'+str(x) for x in range(1,num_cols_to_sort_by+1)]
+    sort_order=np.zeros(num_cols_to_sort_by)
+    sort_order=[bool(x) for x in sort_order]
+    pca_loadings.sort_values(by=cols_to_sort_by,ascending=sort_order,key=abs, inplace=True)
+    print("Rows (varibles) sorted by absolute values of only first %i PCs."%num_cols_to_sort_by)
+    return pca_loadings
+
 def plot_evd_exp_percent(eig_vals: np.ndarray, figdict:dict):
     """
     Plots scree-plot or plot of percent variance explained by the sorted
      and normalized eigenvalues. Returns nothing.
     """
-
     sorted_eig_vals=np.sort(eig_vals/np.linalg.norm(eig_vals))[::-1]
     fs, ms, marker=figdict['fontsize'], figdict['markersize'], figdict['marker']
     f1,a1=plt.subplots(1,1,figsize=figdict['figsize'])
@@ -125,31 +146,25 @@ def plot_evd_exp_percent(eig_vals: np.ndarray, figdict:dict):
     a1.set_yticklabels(a1.get_yticklabels(), fontsize=fs-2)
     a1.set_title('Explained variance from EVD', fontsize=fs)
     a1.set_xlabel('Eigen vecs', fontsize=fs)
-    a1.set_ylabel('')
+    a1.set_ylabel('Var frac. explained', fontsize=fs)
+    #a1.set_ylabel('')
     a1.grid()
 
 
-def plot_EVD_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list,figdict:dict, max_nPC:int=15):
+def plot_EVD_loadings(pca_loadings,figdict:dict, max_nPC:int=15):
     """
-    Plots the approximate contribution of observed variables (input features) to 
-    principal components, i.e., eigen vectors sorted in descending order of the 
-     explained variance. 
+    Plots the heatmap of the PC loadings. 
+     max_nPC: Maximum number of PCs to be displayed in the heatmap
     """
     fs, figsize=figdict['fontsize'], figdict['figsize']
-    ind_eig=np.argsort(eig_vals)[::-1]
-    sorted_eig_vals, sorted_eig_vecs=eig_vals[ind_eig], eig_vecs[ind_eig,:]
-    usort_pca_loadings=pd.DataFrame(data=eig_vecs*np.sqrt(eig_vals), index=varnames, 
-              columns=['Comp-'+str(x) for x in range(1,len(eig_vals)+1)])
-    pca_loadings=usort_pca_loadings.iloc[:,ind_eig]
-    pca_loadings.columns=['PC-'+str(x) for x in range(1,len(eig_vals)+1)]
+    center, cmap=0, "coolwarm"
     figPCA, axPCA=plt.subplots(1,1, figsize=(figsize[0],figsize[1]), constrained_layout=True)
-    pca_loadings.sort_values(by=['PC-1','PC-2','PC-3','PC-4','PC-5','PC-6','PC-7'],
-    ascending=[False, False, False, False, False, False, False],key=abs, inplace=True)
+   # pca_loadings.sort_values(by=cols_to_sort_by,ascending=sort_order,key=abs, inplace=True)
     sns.heatmap(pca_loadings[['PC-'+str(x) for x in range(1,max_nPC+1)]], ax=axPCA, 
             xticklabels=pca_loadings.columns[:max_nPC], 
-            yticklabels=pca_loadings.index, cmap='vlag', center=0, annot=False)
+            yticklabels=pca_loadings.index, cmap=cmap, center=center, annot=False)
     ymin, ymax = axPCA.get_ylim()
-    print(pca_loadings.shape, ymin, ymax)
+    print(pca_loadings.shape, ymin, ymax)    
     axPCA.tick_params(axis='x',top=True, bottom=False, labeltop=True, labelbottom=False)
     axPCA.set_xticks(np.arange(max_nPC)+0.5, labels=pca_loadings.columns[:max_nPC], rotation=90, fontsize=fs)
-    axPCA.set_yticklabels(axPCA.get_yticklabels(),fontsize =fs-3, va='center')
+    axPCA.set_yticklabels(axPCA.get_yticklabels(),fontsize =fs-2, va='center')
