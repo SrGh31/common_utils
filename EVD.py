@@ -103,7 +103,7 @@ def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
         covmat=ensurePSD(X.cov().values)
     else:
         covmat=nancov(X)
-    eig_vals, eig_vecs=np.linalg.eig(covmat)    
+    eig_vals, eig_vecs=np.linalg.eig(covmat)     
     return eig_vals, eig_vecs
 
 def EVD_PCA_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list):
@@ -116,8 +116,9 @@ def EVD_PCA_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list):
     explained variance. 
     varnames: Names of the original features in input space.
     """""
-    ind_eig=np.argsort(eig_vals)[::-1]
-    sorted_eig_vals, sorted_eig_vecs=eig_vals[ind_eig], eig_vecs[ind_eig,:]
+    normed_eig_vals=eig_vals/np.linalg.norm(eig_vals)
+    ind_eig=np.argsort(normed_eig_vals)[::-1]
+    sorted_eig_vals, sorted_eig_vecs=normed_eig_vals[ind_eig], eig_vecs[ind_eig,:]
     pca_loadings=pd.DataFrame(data=sorted_eig_vecs*np.sqrt(sorted_eig_vals), index=varnames, 
               columns=['PC-'+str(x) for x in range(1,len(eig_vals)+1)])
     num_cols_to_sort_by=int(len(varnames)/2)
@@ -132,6 +133,7 @@ def plot_evd_exp_percent(eig_vals: np.ndarray, figdict:dict):
     """
     Plots scree-plot or plot of percent variance explained by the sorted
      and normalized eigenvalues. Returns nothing.
+    figdict: a dictionary with the user preferred figure size, font size, marker shape and sizes
     """
     sorted_eig_vals=np.sort(eig_vals/np.linalg.norm(eig_vals))[::-1]
     fs, ms, marker=figdict['fontsize'], figdict['markersize'], figdict['marker']
@@ -150,14 +152,32 @@ def plot_evd_exp_percent(eig_vals: np.ndarray, figdict:dict):
     #a1.set_ylabel('')
     a1.grid()
 
+def plot_projection(z_df:pd.DataFrame, eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list, figdict:dict):
+    """
+    Plots centered data that is projected along the first two principal components.
+    figdict: a dictionary with the user preferred figure size, font size, marker shape and sizes.
+    """
+    normed_eig_vals=eig_vals/np.linalg.norm(eig_vals)
+    ind_eig=np.argsort(normed_eig_vals)[::-1]
+    sorted_eigvals, sorted_eigenvecs=normed_eig_vals[ind_eig], eig_vecs[ind_eig,:]
+    v1_m = np.ma.array(z_df[varnames].values, mask=np.isnan(z_df[varnames].values))
+    data_transformed = np.dot(v1_m, sorted_eigenvecs)
+    fs, ms, marker=figdict['fontsize'], figdict['markersize'], figdict['marker']
+    f1,a1=plt.subplots(1,1,figsize=figdict['figsize'])
+    a1.scatter(data_transformed[:,0],data_transformed[:,1], s=5, marker='o')
+    a1.set_title('Projection of EVD-transformed(1) data used for clustering', fontsize=fs)
+    a1.set_xlabel('Along PC-1', fontsize=fs)
+    a1.set_ylabel('Along PC-2', fontsize=fs)
+
 
 def plot_EVD_loadings(pca_loadings,figdict:dict, max_nPC:int=15):
     """
     Plots the heatmap of the PC loadings. 
-     max_nPC: Maximum number of PCs to be displayed in the heatmap
+    max_nPC: Maximum number of PCs to be displayed in the heatmap.
+    figdict: a dictionary with the user preferred figure size, font size, marker shape and sizes.
     """
     fs, figsize=figdict['fontsize'], figdict['figsize']
-    center, cmap=0, "coolwarm"
+    center, cmap=0, figdict['cmap']
     figPCA, axPCA=plt.subplots(1,1, figsize=(figsize[0],figsize[1]), constrained_layout=True)
    # pca_loadings.sort_values(by=cols_to_sort_by,ascending=sort_order,key=abs, inplace=True)
     sns.heatmap(pca_loadings[['PC-'+str(x) for x in range(1,max_nPC+1)]], ax=axPCA, 
@@ -167,4 +187,5 @@ def plot_EVD_loadings(pca_loadings,figdict:dict, max_nPC:int=15):
     print(pca_loadings.shape, ymin, ymax)    
     axPCA.tick_params(axis='x',top=True, bottom=False, labeltop=True, labelbottom=False)
     axPCA.set_xticks(np.arange(max_nPC)+0.5, labels=pca_loadings.columns[:max_nPC], rotation=90, fontsize=fs)
-    axPCA.set_yticklabels(axPCA.get_yticklabels(),fontsize =fs-2, va='center')
+    axPCA.set_yticklabels(axPCA.get_yticklabels(),fontsize=fs-2, va='center')
+    figPCA.suptitle('Loadings of first %i PCs (normalized Eigenvalues)'%max_nPC, fontsize=fs)
