@@ -24,11 +24,11 @@ def filter_missing(df:pd.DataFrame,thresh:float=36.0)->(list, pd.core.series.Ser
             avail_percent.drop(labels=[igterm], inplace=True)
     return list(avail_percent[avail_percent<=thresh].keys()), avail_percent
 
-def find_singular(df):
+def find_singular(df:pd.DataFrame, thresh:0.95)-> list:
     singular=[]
     for term in df.columns:
         t=df[term].loc[~df[term].isnull()].value_counts(normalize=True)
-        if any(t>=0.95):
+        if any(t>=thresh):
             singular.append(term)
     return list(singular)
     

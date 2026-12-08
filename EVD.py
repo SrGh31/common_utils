@@ -57,8 +57,9 @@ def nearPSD(X:np.ndarray, epsilon:float =1e-6, opt:str='invert') -> (np.ndarray)
     elif opt=='invert': 
         PSD_X=np.linalg.pinv(np.linalg.pinv(X, hermitian=True, rcond=epsilon), hermitian=True, rcond=epsilon)
     else: 
-        eigval,eigvec=np.linalg.eig(X)
-        eigval[eigval<1e-12]=1e-8
+        eigval,eigvec=np.linalg.eigh(X)
+        eigval[np.abs(eigval)<1e-8]=1e-8
+        eigval[eigval<1e-8]=1e-8
         PSD_X=eigvec*eigval*eigvec.T
     return PSD_X
 
@@ -74,6 +75,7 @@ def ensurePSD(X:np.ndarray, epsilon:float=1e-6,opt:str='invert')->(np.ndarray):
     Returns:
     approx_X: a matrix with same dimensionality as X, but one that satisfies PSD>
     """
+    #eigvals, eig_vecs=np.linalg.eigh(X)  
     eigvals=np.linalg.eigvals(X)
     normed_eigvals=eigvals/np.linalg.norm(eigvals)
     if np.sum(normed_eigvals<0)>0: # checks if X is PSD already 
@@ -90,7 +92,7 @@ def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
     X : numpy array or panda DataFrame containing NaN whose Eigenvalue decomposition (EVD)
     is required. 
     As presence of NaN in X could lead to the covariance matrix of A to not be positive
-    semi-definite (PSD), i.e., some of the eigen values could be negative. This is because 
+    semi-definite (PSD), i.e., some of the eigenvalues could be negative. This is because 
     the covariance matrix is computed based on the pairwise observed data in any two set of
     variables. Hence to ensure that the covariance matrix on which the final EVD will be
     computed, is PSD, an approximate covariance matrix needs to be computed based on the 
@@ -103,7 +105,7 @@ def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
         covmat=ensurePSD(X.cov().values)
     else:
         covmat=nancov(X)
-    eig_vals, eig_vecs=np.linalg.eig(covmat)     
+    eig_vals, eig_vecs=np.linalg.eigh(covmat)     
     return eig_vals, eig_vecs
 
 def EVD_PCA_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list):
