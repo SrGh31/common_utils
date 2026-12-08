@@ -102,11 +102,57 @@ def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
     This function returns a 1D vector which is eigenvalues, and a matrix which contains the eigen vectors.
     """
     if isinstance(X, pd.DataFrame):
-        covmat=ensurePSD(X.cov().values)
+        covmat=ensurePSD(X.cov().values, epsilon, opt)
+        mean=X.mean(skipna=True).values
     else:
-        covmat=nancov(X)
+        covmat=nancov(X, epsilon, opt)
+        mean=np.nanmean(X)
     eig_vals, eig_vecs=np.linalg.eigh(covmat)     
-    return eig_vals, eig_vecs
+    return eig_vals, eig_vecs, mean
+
+def EVD_PCA(X:pd.DataFrame, epsilon=1e-6, opt='invert')-> dict:
+    """""
+    Args
+    X: centered data with or without NaNs.  
+    epsilon: tolerance for ensurePSD() or nancov() when computing the covariance of X with NaNs
+    opt: Can be 'cov_nearest' or 'invert' or something naive. Fastest is 'invert'
+    Returns
+    pca_model: A dict variable containing the sorted eigenvectors, (based on sorted eigenvalues)
+    and the nanmean of the dataset X
+    """""
+    eig_vals, eig_vecs, mean=eigenvaluedecomp(X,epsilon, opt)
+    normed_eig_vals=eig_vals/np.linalg.norm(eig_vals)
+    ind_eig=np.argsort(normed_eig_vals)[::-1]
+    sorted_eig_vals, sorted_eig_vecs=normed_eig_vals[ind_eig], eig_vecs[ind_eig,:]
+    pca_model={'components':sorted_eig_vecs, 'eig_vals':sorted_eig_vals, 'mean':mean}
+    return pca_model
+
+def masked_pca_transform(pca_model:dict, X_missing:np.ndarray, nPC:int=3)-> np.ndarray:
+    """""
+        pca_model: Contains eigenvectors, eigenvalues, and mean as 'components', 
+        'eig_vals' and 'mean'.
+        X_missing: The dataset as numpy array, with missing values that is to be
+        transformed 
+        Returns:
+        Z: the PCA transformed data as a numpy array
+    """""
+    W = pca_model["components"][:nPC]# Shape: (n_components, n_features)
+    mean = pca_model["mean"]# Shape: (n_features,)
+    n_samples,n_components  = X_missing.shape[0], W.shape[0]
+    Z = np.zeros((n_samples, n_components))
+    for i in range(n_samples):
+        row = X_missing[i]
+        valid = ~np.isnan(row)
+        if not np.any(valid):
+          Z[i, :] = np.nan
+          continue
+        # Center only valid features and slice component columns
+        row_centered = row[valid] - mean[valid]
+        W_valid = W[:, valid]
+        # Solve W_valid.T @ z = row_centered via least squares
+        z_i, _, _, _ = np.linalg.lstsq(W_valid.T, row_centered, rcond=None)
+        Z[i, :] = z_i
+    return Z
 
 def EVD_PCA_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list):
     """""
