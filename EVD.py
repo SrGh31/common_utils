@@ -30,13 +30,13 @@ def nancov(X_nan: np.ndarray, epsilon:float=1e-6, opt: str='invert') -> (np.ndar
     """
     mu_x,var_x=np.nanmean(X_nan,0), np.nanvar(X_nan,0)
     Sigma=np.zeros((np.shape(X_nan)[1],np.shape(X_nan)[1]))
-    for jdx in range(0,covmat.shape[0]):
+    for jdx in range(0,Sigma.shape[0]):
         Sigma[jdx,jdx]=var_x[jdx]
-        for idx in range(0, covmat.shape[1]):
+        for idx in range(0, Sigma.shape[1]):
             if jdx!=idx:
                 fac1,fac2=(X_nan[:,idx]-mu_x[idx]), (X_nan[:,jdx]-mu_x[jdx])
-                Sigma[jdx,idx]=np.nansum(fac1*fac2/np.sqrt(np.sum(np.isnan(fac1))*np.sum(np.isnan(fac2))))
-    approx_Sigma=ensurePSD(Sigma)
+                Sigma[jdx,idx]=np.nansum((fac1*fac2)/np.sqrt(np.sum(~np.isnan(fac1))*np.sum(~np.isnan(fac2))))
+    approx_Sigma=ensurePSD(Sigma, epsilon, opt)
     return approx_Sigma
     
 def nearPSD(X:np.ndarray, epsilon:float =1e-6, opt:str='invert') -> (np.ndarray):
@@ -58,8 +58,8 @@ def nearPSD(X:np.ndarray, epsilon:float =1e-6, opt:str='invert') -> (np.ndarray)
         PSD_X=np.linalg.pinv(np.linalg.pinv(X, hermitian=True, rcond=epsilon), hermitian=True, rcond=epsilon)
     else: 
         eigval,eigvec=np.linalg.eigh(X)
-        eigval[np.abs(eigval)<1e-8]=1e-8
-        eigval[eigval<1e-8]=1e-8
+#        eigval[np.abs(eigval)<1e-8]=1e-8
+        eigval[eigval<epsilon]=epsilon
         PSD_X=eigvec*eigval*eigvec.T
     return PSD_X
 
@@ -75,11 +75,13 @@ def ensurePSD(X:np.ndarray, epsilon:float=1e-6,opt:str='invert')->(np.ndarray):
     Returns:
     approx_X: a matrix with same dimensionality as X, but one that satisfies PSD>
     """
-    #eigvals, eig_vecs=np.linalg.eigh(X)  
-    eigvals=np.linalg.eigvals(X)
+    eigvals, eig_vecs=np.linalg.eigh(X)  
+  #  print('Eigvals:', np.any(eigvals<0), eigvals[:5])
+    #eigvals=np.linalg.eigvals(X)
     normed_eigvals=eigvals/np.linalg.norm(eigvals)
+ #   normed_eigvals=eigvals/np.nansum(eigvals)
     if np.sum(normed_eigvals<0)>0: # checks if X is PSD already 
-        if (np.min(normed_eigvals)<0) & (np.min(normed_eigvals)>-(1e-6)):
+        if (np.min(normed_eigvals)<0) & (np.min(normed_eigvals)>-(epsilon)):
             approx_X=nearPSD(X,epsilon,'crude')
         else:
             approx_X=nearPSD(X, epsilon,opt)
@@ -106,7 +108,7 @@ def eigenvaluedecomp(X, epsilon=1e-6, opt='invert')->(np.ndarray, np.ndarray):
         mean=X.mean(skipna=True).values
     else:
         covmat=nancov(X, epsilon, opt)
-        mean=np.nanmean(X)
+        mean=np.nanmean(X, axis=0)
     eig_vals, eig_vecs=np.linalg.eigh(covmat)     
     return eig_vals, eig_vecs, mean
 
@@ -164,6 +166,7 @@ def EVD_PCA_loadings(eig_vals:np.ndarray, eig_vecs:np.ndarray, varnames:list):
     explained variance. 
     varnames: Names of the original features in input space.
     """""
+    #normed_eig_vals=eig_vals/np.linalg.norm(eig_vals)
     normed_eig_vals=eig_vals/np.linalg.norm(eig_vals)
     ind_eig=np.argsort(normed_eig_vals)[::-1]
     sorted_eig_vals, sorted_eig_vecs=normed_eig_vals[ind_eig], eig_vecs[ind_eig,:]
